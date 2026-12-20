@@ -1,0 +1,1765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>DOORS: 100 Rooms - 3D Horror Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&display=swap" rel="stylesheet">
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0d0906;
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        canvas#game-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #closet-overlay {
+            background:
+                linear-gradient(90deg, rgba(12,7,4,0.98) 0%, rgba(12,7,4,0.92) 18%, rgba(0,0,0,0) 24%, rgba(0,0,0,0) 76%, rgba(12,7,4,0.92) 82%, rgba(12,7,4,0.98) 100%),
+                repeating-linear-gradient(
+                    to bottom,
+                    rgba(18, 10, 5, 0.96) 0px,
+                    rgba(18, 10, 5, 0.96) 44px,
+                    rgba(0, 0, 0, 0) 44px,
+                    rgba(0, 0, 0, 0) 68px
+                );
+        }
+        #hurt-vignette {
+            box-shadow: inset 0 0 120px 45px rgba(220, 38, 38, 0.85);
+            transition: opacity 0.15s ease-out;
+        }
+        @keyframes shakeScreen {
+            0% { transform: translate(0, 0); }
+            20% { transform: translate(-8px, 6px); }
+            40% { transform: translate(8px, -6px); }
+            60% { transform: translate(-6px, -4px); }
+            80% { transform: translate(6px, 4px); }
+            100% { transform: translate(0, 0); }
+        }
+        .shake { animation: shakeScreen 0.28s linear; }
+    </style>
+</head>
+<body class="text-amber-50">
+    <!-- 3D Game Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Closet Slatted Peek Overlay -->
+    <div id="closet-overlay" class="hidden fixed inset-0 pointer-events-none z-10"></div>
+
+    <!-- Hurt Red Vignette -->
+    <div id="hurt-vignette" class="hidden fixed inset-0 pointer-events-none z-20 opacity-0"></div>
+
+    <!-- A-90 On-Screen Flash Overlay -->
+    <div id="a90-overlay" class="hidden fixed inset-0 pointer-events-none z-30 flex items-center justify-center bg-black/55">
+        <canvas id="a90-canvas" width="420" height="420" class="max-w-[75vw] max-h-[75vh]"></canvas>
+    </div>
+
+    <!-- Center Crosshair -->
+    <div id="crosshair" class="hidden fixed inset-0 pointer-events-none z-10 flex items-center justify-center">
+        <div class="w-1.5 h-1.5 rounded-full bg-amber-200/90 shadow-[0_0_6px_rgba(251,191,36,0.9)]"></div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-40 px-5 py-2.5 rounded-xl bg-black/80 border border-amber-500/40 text-amber-200 text-sm font-bold tracking-wide shadow-2xl backdrop-blur-md"></div>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="hidden fixed inset-0 pointer-events-none z-20 p-4 flex flex-col justify-between">
+        <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-4 px-4 py-2.5 rounded-2xl bg-black/65 border border-amber-500/30 backdrop-blur-md shadow-xl">
+                <div>
+                    <div class="text-[10px] text-amber-300/80 font-bold tracking-widest">DOOR</div>
+                    <div id="hud-door" class="font-mono text-xl font-black text-amber-200">0001</div>
+                </div>
+                <div class="h-8 w-px bg-amber-500/30"></div>
+                <div>
+                    <div class="text-[10px] text-red-300/80 font-bold tracking-widest">HP</div>
+                    <div class="flex items-center gap-2">
+                        <div id="hud-hp" class="font-mono text-xl font-black text-red-400">100</div>
+                        <div class="w-24 h-2.5 bg-stone-900 rounded-full overflow-hidden border border-red-500/40">
+                            <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-red-600 to-rose-400 transition-all duration-200" style="width:100%"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="h-8 w-px bg-amber-500/30"></div>
+                <div>
+                    <div class="text-[10px] text-yellow-300/80 font-bold tracking-widest">COINS</div>
+                    <div id="hud-coins" class="font-mono text-lg font-black text-yellow-300">0</div>
+                </div>
+                <div id="hud-key-badge" class="hidden px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-bold">
+                    🔑 KEY
+                </div>
+                <div id="hud-flash-badge" class="hidden px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400 text-sky-300 text-xs font-bold">
+                    🔦 [F]
+                </div>
+            </div>
+
+            <button id="btn-hud-guide" class="pointer-events-auto px-3.5 py-2 rounded-xl bg-black/65 hover:bg-amber-900/60 border border-amber-500/30 text-amber-200 text-xs font-bold tracking-wider backdrop-blur-md transition">
+                📖 [M]
+            </button>
+        </div>
+
+        <div class="flex flex-col items-center gap-2">
+            <div id="closet-badge" class="hidden px-4 py-1.5 rounded-full bg-emerald-900/90 border border-emerald-400/50 text-emerald-200 text-xs font-bold tracking-wider shadow-lg">
+                HIDDEN IN CLOSET — [E] Exit
+            </div>
+            <div id="interact-prompt" class="hidden px-4 py-1.5 rounded-full bg-black/80 border border-amber-400/50 text-amber-200 text-xs font-bold tracking-wider shadow-lg">
+                [E] Interact
+            </div>
+            <div class="hidden md:flex items-center gap-3 px-4 py-1.5 rounded-full bg-black/50 text-[11px] text-amber-100/70 font-semibold">
+                <span>WASD Move</span>
+                <span>•</span>
+                <span>Shift Sprint</span>
+                <span>•</span>
+                <span>C Crouch</span>
+                <span>•</span>
+                <span>E Interact</span>
+                <span>•</span>
+                <span>F Flashlight</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Controls -->
+    <div id="mobile-controls" class="hidden fixed bottom-5 inset-x-5 z-20 flex items-end justify-between pointer-events-none">
+        <!-- Virtual Joystick (拉桿) -->
+        <div id="joy-base" class="pointer-events-auto relative w-28 h-28 rounded-full bg-black/55 border-2 border-amber-400/45 backdrop-blur-sm touch-none flex items-center justify-center shadow-xl">
+            <div id="joy-stick" class="w-12 h-12 rounded-full bg-gradient-to-br from-amber-300 to-amber-600 border-2 border-amber-100/80 shadow-lg pointer-events-none"></div>
+        </div>
+        <div class="flex flex-col gap-2 pointer-events-auto">
+            <button id="mob-interact" class="px-5 py-3 rounded-xl bg-amber-600/85 border border-amber-300 text-white font-black text-xs shadow-lg">E / USE</button>
+            <div class="flex gap-2">
+                <button id="mob-crouch" class="px-4 py-2.5 rounded-xl bg-stone-800/85 border border-amber-400/30 text-amber-100 font-bold text-xs">C</button>
+                <button id="mob-flash" class="px-4 py-2.5 rounded-xl bg-sky-700/85 border border-sky-300/50 text-white font-bold text-xs">F</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Start Menu (over live 3D hotel background) -->
+    <div id="start-menu" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-gradient-to-b from-black/55 via-black/35 to-black/75">
+        <div class="w-full max-w-md rounded-3xl bg-stone-950/75 border border-amber-500/40 backdrop-blur-md p-7 shadow-2xl text-center">
+            <div class="text-xs font-bold tracking-[0.35em] text-amber-400 mb-1">HOTEL EDITION</div>
+            <h1 class="text-5xl font-black tracking-tight text-amber-100 drop-shadow-[0_4px_20px_rgba(245,158,11,0.4)]">DOORS</h1>
+            <p class="text-sm text-amber-200/75 mt-1 mb-6">100 Rooms • Survive the Entities</p>
+
+            <div class="flex justify-center gap-2 mb-5">
+                <button id="btn-mode-pc" class="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 text-stone-950 shadow">PC Controls</button>
+                <button id="btn-mode-mobile" class="px-4 py-1.5 rounded-xl text-xs font-bold bg-stone-800 text-amber-200 border border-amber-500/30">Mobile</button>
+            </div>
+
+            <div class="flex flex-col gap-3">
+                <button id="btn-start" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-yellow-400 text-stone-950 font-black text-lg tracking-wider shadow-xl transition transform hover:scale-[1.02] active:scale-95">
+                    ENTER HOTEL
+                </button>
+                <button id="btn-open-mp" class="w-full py-3 rounded-2xl bg-emerald-700/85 hover:bg-emerald-600 text-white font-bold text-sm tracking-wider border border-emerald-400/40 shadow-lg transition">
+                    👥 PLAY WITH FRIENDS (MAX 4)
+                </button>
+                <button id="btn-open-guide" class="w-full py-2.5 rounded-2xl bg-stone-900/90 hover:bg-stone-800 text-amber-200 font-bold text-sm border border-amber-500/30 transition">
+                    📖 SURVIVAL GUIDE & KILL CAMS
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Multiplayer Lobby Modal -->
+    <div id="mp-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div class="w-full max-w-md rounded-3xl bg-stone-950 border border-emerald-500/40 p-6 shadow-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-black text-emerald-300">PLAY WITH FRIENDS</h2>
+                <button id="btn-close-mp" class="px-3 py-1 rounded-lg bg-stone-800 text-stone-300 text-xs font-bold">✕</button>
+            </div>
+            <div id="mp-setup" class="space-y-3">
+                <button id="btn-create-room" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black tracking-wide">
+                    CREATE ROOM
+                </button>
+                <div class="flex gap-2">
+                    <input id="mp-join-input" type="text" maxlength="5" placeholder="CODE (e.g. GEP65)" class="flex-1 px-3 py-2.5 rounded-xl bg-stone-900 border border-stone-700 text-amber-100 font-mono uppercase text-sm outline-none focus:border-emerald-400" />
+                    <button id="btn-join-room" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-sm">JOIN</button>
+                </div>
+            </div>
+            <div id="mp-lobby" class="hidden space-y-4">
+                <div class="p-3 rounded-2xl bg-stone-900 border border-emerald-500/30 text-center">
+                    <div class="text-[11px] text-emerald-300/80 font-bold tracking-widest">ROOM CODE</div>
+                    <div id="mp-room-code" class="text-3xl font-mono font-black text-amber-300 tracking-widest">/GEP65</div>
+                    <div class="text-[11px] text-stone-400 mt-1">Share this code • Max 4 players • 4 closets per room</div>
+                </div>
+                <div id="mp-player-list" class="space-y-1.5 text-sm"></div>
+                <button id="btn-mp-start" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-black tracking-wide">
+                    START RUN (HOST)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Survival Guide Modal -->
+    <div id="guide-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="w-full max-w-3xl max-h-[85vh] flex flex-col rounded-3xl bg-stone-950 border border-amber-500/40 shadow-2xl overflow-hidden">
+            <div class="flex items-center justify-between p-5 border-b border-amber-500/20">
+                <div>
+                    <h2 class="text-2xl font-black text-amber-200">SURVIVAL GUIDE</h2>
+                    <p class="text-xs text-amber-300/70">Preview authentic DOORS-style 2D Kill Cams for every entity</p>
+                </div>
+                <button id="btn-close-guide" class="px-3.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-amber-100 text-xs font-bold">CLOSE</button>
+            </div>
+            <div id="guide-grid" class="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+        </div>
+    </div>
+
+    <!-- 2D Kill Cam Modal -->
+    <div id="killcam-modal" class="hidden fixed inset-0 z-50 bg-black flex flex-col items-center justify-center">
+        <canvas id="killcam-canvas" class="w-full h-full"></canvas>
+        <div id="killcam-title" class="fixed top-6 left-1/2 -translate-x-1/2 px-5 py-1.5 rounded-full bg-black/70 border border-red-500/50 text-red-400 font-black tracking-[0.25em] text-sm">
+            RUSH
+        </div>
+        <button id="btn-close-killcam" class="fixed bottom-8 left-1/2 -translate-x-1/2 px-6 py-2.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-amber-500/40 text-amber-200 font-bold text-sm">
+            CLOSE PREVIEW
+        </button>
+    </div>
+
+    <!-- Death Screen -->
+    <div id="death-screen" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
+        <div class="w-full max-w-md rounded-3xl bg-stone-950 border border-red-500/40 p-7 text-center shadow-2xl">
+            <div class="text-xs font-bold tracking-[0.3em] text-red-400 mb-1">YOU DIED</div>
+            <h2 id="death-killer" class="text-3xl font-black text-white mb-2">Killed by Rush</h2>
+            <p id="death-why" class="text-sm text-stone-300 mb-3"></p>
+            <div class="p-3 rounded-xl bg-amber-950/40 border border-amber-500/30 text-xs text-amber-200 mb-6" id="death-tip"></div>
+            <button id="btn-retry" class="w-full py-3.5 rounded-2xl bg-red-600 hover:bg-red-500 text-white font-black tracking-wider shadow-lg transition">
+                PLAY AGAIN
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const $ = id => document.getElementById(id);
+        const formatDoor = n => String(n).padStart(4, '0');
+
+        const MONSTERS = [
+            { id: 'Rush', why: 'You stayed out in the open when the lights flickered.', tip: 'Hide inside a wooden closet as soon as the lights flicker!' },
+            { id: 'Ambush', why: 'Ambush bounced back through the hallway.', tip: 'Listen carefully—Ambush rebounds multiple times!' },
+            { id: 'Eyes', why: 'You stared directly into the purple eyes.', tip: 'Look down or away immediately when Eyes spawn.' },
+            { id: 'Screech', why: 'You ignored the "Psst!" whisper in the dark.', tip: 'Quickly look around when you hear Screech.' },
+            { id: 'Dupe', why: 'You opened a fake numbered door.', tip: 'Remember the real next door number!' },
+            { id: 'Halt', why: 'You kept walking toward the cyan ghost.', tip: 'Turn around whenever Halt appears.' },
+            { id: 'Giggle', why: 'You walked straight under Giggle on the ceiling.', tip: 'Check the ceiling and walk around Giggle.' },
+            { id: 'A-90', why: 'You moved while the red STOP sign flashed.', tip: 'Freeze completely when A-90 appears!' },
+            { id: 'Seek', why: 'Seek caught you after emerging from the ink pool.', tip: 'Sprint straight for the exit door!' },
+            { id: 'Figure', why: 'Figure heard your footsteps and lunged.', tip: 'Crouch with [C] to stay silent around Figure.' },
+            { id: 'Snare', why: 'You stepped on hidden floor spikes.', tip: 'Watch the floor for Snare mounds.' },
+            { id: 'Hide', why: 'You stayed in a closet for too long.', tip: 'Exit closets once the danger passes.' },
+            { id: 'Timothy', why: 'A spider jumped out of the drawer and bit you!', tip: 'Timothy deals minor damage—keep opening drawers for loot.' }
+        ];
+
+        // Web Audio Sound Engine
+        class SoundEngine {
+            constructor() { this.ctx = null; }
+            init() { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+            beep(freq, dur, type = 'sine', vol = 0.08) {
+                try {
+                    this.init();
+                    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+                    o.type = type; o.frequency.value = freq;
+                    g.gain.setValueAtTime(vol, this.ctx.currentTime);
+                    g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+                    o.connect(g); g.connect(this.ctx.destination);
+                    o.start(); o.stop(this.ctx.currentTime + dur);
+                } catch (e) {}
+            }
+            door() { this.beep(180, 0.14, 'triangle', 0.07); }
+            key() { this.beep(880, 0.09, 'sine', 0.08); setTimeout(() => this.beep(1174, 0.14, 'sine', 0.08), 80); }
+            hurt() { this.beep(120, 0.22, 'sawtooth', 0.12); }
+            scare() { this.beep(95, 0.45, 'sawtooth', 0.14); this.beep(64, 0.55, 'square', 0.1); }
+        }
+        const sfx = new SoundEngine();
+
+        // Procedural Textures
+        function makeWoodFloorTexture() {
+            const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#4a2c17'; ctx.fillRect(0, 0, 256, 256);
+            for (let y = 0; y < 256; y += 32) {
+                ctx.fillStyle = y % 64 === 0 ? '#54331b' : '#422613';
+                ctx.fillRect(0, y, 256, 30);
+                ctx.fillStyle = '#29160a'; ctx.fillRect(0, y + 30, 256, 2);
+                for (let i = 0; i < 6; i++) {
+                    ctx.fillStyle = 'rgba(20,10,4,0.22)';
+                    ctx.fillRect(Math.random() * 256, y + Math.random() * 28, 40 + Math.random() * 50, 2);
+                }
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 4);
+            return t;
+        }
+        function makeCarpetTexture() {
+            const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#7f1d1d'; ctx.fillRect(0, 0, 128, 256);
+            ctx.fillStyle = '#eab308'; ctx.fillRect(8, 0, 6, 256); ctx.fillRect(114, 0, 6, 256);
+            ctx.strokeStyle = '#991b1b'; ctx.lineWidth = 4;
+            for (let y = 0; y < 256; y += 64) ctx.strokeRect(24, y + 10, 80, 44);
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 4);
+            return t;
+        }
+        function makeWallpaperTexture() {
+            const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#3b2819'; ctx.fillRect(0, 0, 128, 256);
+            for (let x = 0; x < 128; x += 16) {
+                ctx.fillStyle = x % 32 === 0 ? '#4a3320' : '#2e1e12';
+                ctx.fillRect(x, 0, 8, 256);
+            }
+            ctx.fillStyle = '#24170e'; ctx.fillRect(0, 210, 128, 46);
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 1);
+            return t;
+        }
+        function makeDoorWoodTexture() {
+            const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#5c3416'; ctx.fillRect(0, 0, 128, 256);
+            ctx.strokeStyle = '#3b200c'; ctx.lineWidth = 6;
+            ctx.strokeRect(14, 18, 100, 100);
+            ctx.strokeRect(14, 138, 100, 100);
+            return new THREE.CanvasTexture(c);
+        }
+        function makeDoorPlaqueTexture(num, isDupe = false) {
+            const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#b45309'; ctx.fillRect(0, 0, 256, 128);
+            ctx.strokeStyle = '#fef3c7'; ctx.lineWidth = 8; ctx.strokeRect(8, 8, 240, 112);
+            ctx.fillStyle = '#fef3c7'; ctx.font = 'bold 68px monospace';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(formatDoor(num), 128, 66);
+            // No dead-giveaway black paint mark on the fake door itself!
+            return new THREE.CanvasTexture(c);
+        }
+
+        function makeKeyTagTexture(doorNum) {
+            const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#fef3c7'; ctx.fillRect(0, 0, 128, 64);
+            ctx.strokeStyle = '#92400e'; ctx.lineWidth = 6; ctx.strokeRect(3, 3, 122, 58);
+            ctx.fillStyle = '#78350f'; ctx.font = 'bold 34px monospace';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(formatDoor(doorNum), 64, 34);
+            return new THREE.CanvasTexture(c);
+        }
+
+        const TEX_FLOOR = makeWoodFloorTexture();
+        const TEX_CARPET = makeCarpetTexture();
+        const TEX_WALL = makeWallpaperTexture();
+        const TEX_DOOR_WOOD = makeDoorWoodTexture();
+
+        // Authentic 2D DOORS-style Monster Drawer
+        function drawMonsterFace(ctx, entityId, w, h, t = 0) {
+            const cx = w / 2, cy = h / 2;
+            const r = Math.min(w, h) * 0.30;
+            ctx.save();
+            if (entityId === 'Rush' || entityId === 'Ambush') {
+                const isAmb = entityId === 'Ambush';
+                // Intense smoky radial aura
+                const glow = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r * 2.2);
+                glow.addColorStop(0, isAmb ? 'rgba(34,197,94,0.95)' : 'rgba(229,231,235,0.85)');
+                glow.addColorStop(0.45, isAmb ? 'rgba(20,83,45,0.55)' : 'rgba(63,63,70,0.5)');
+                glow.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, r * 2.2, 0, Math.PI * 2); ctx.fill();
+
+                // Glitchy outer smoke tendrils
+                for (let i = 0; i < 14; i++) {
+                    const ang = (i / 14) * Math.PI * 2 + t * (isAmb ? 6 : 2);
+                    const dist = r * (0.95 + Math.sin(t * 18 + i) * 0.18);
+                    ctx.fillStyle = isAmb ? 'rgba(74,222,128,0.22)' : 'rgba(20,20,24,0.55)';
+                    ctx.beginPath();
+                    ctx.arc(cx + Math.cos(ang) * dist, cy + Math.sin(ang) * dist, r * 0.36, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Distorted skull shape
+                ctx.fillStyle = isAmb ? '#dcfce7' : '#e5e7eb';
+                ctx.shadowColor = isAmb ? '#4ade80' : '#000';
+                ctx.shadowBlur = 28;
+                ctx.beginPath();
+                ctx.ellipse(cx, cy - r * 0.05, r * 0.88, r * 1.12, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+
+                // Deep sunken eye sockets
+                ctx.fillStyle = '#050507';
+                ctx.beginPath(); ctx.ellipse(cx - r * 0.34, cy - r * 0.24, r * 0.25, r * 0.34, -0.16, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.ellipse(cx + r * 0.34, cy - r * 0.24, r * 0.25, r * 0.34, 0.16, 0, Math.PI * 2); ctx.fill();
+
+                // Pinpoint glowing pupils
+                ctx.fillStyle = isAmb ? '#22c55e' : '#ffffff';
+                ctx.beginPath(); ctx.arc(cx - r * 0.32, cy - r * 0.22, r * 0.05, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(cx + r * 0.32, cy - r * 0.22, r * 0.05, 0, Math.PI * 2); ctx.fill();
+
+                // Screaming jaw
+                ctx.fillStyle = '#050507';
+                ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.44, r * 0.54, r * 0.50, 0, 0, Math.PI * 2); ctx.fill();
+
+                // Jagged sharp teeth top & bottom
+                ctx.fillStyle = isAmb ? '#bbf7d0' : '#f8fafc';
+                for (let i = -4; i <= 4; i++) {
+                    const tx = cx + i * r * 0.11;
+                    ctx.beginPath(); ctx.moveTo(tx - 8, cy + r * 0.04); ctx.lineTo(tx + 8, cy + r * 0.04); ctx.lineTo(tx, cy + r * 0.34); ctx.closePath(); ctx.fill();
+                    ctx.beginPath(); ctx.moveTo(tx - 8, cy + r * 0.84); ctx.lineTo(tx + 8, cy + r * 0.84); ctx.lineTo(tx, cy + r * 0.54); ctx.closePath(); ctx.fill();
+                }
+
+                // Skull cracks
+                ctx.strokeStyle = '#18181b'; ctx.lineWidth = 4;
+                ctx.beginPath(); ctx.moveTo(cx - r * 0.12, cy - r * 1.05); ctx.lineTo(cx - r * 0.02, cy - r * 0.65); ctx.lineTo(cx + r * 0.1, cy - r * 0.48); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(cx + r * 0.48, cy - r * 0.82); ctx.lineTo(cx + r * 0.35, cy - r * 0.55); ctx.stroke();
+            } else if (entityId === 'Eyes') {
+                const bgGlow = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r * 2.0);
+                bgGlow.addColorStop(0, 'rgba(168,85,247,0.75)');
+                bgGlow.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = bgGlow; ctx.beginPath(); ctx.arc(cx, cy, r * 2.0, 0, Math.PI * 2); ctx.fill();
+                const spots = [[-0.58,-0.32],[0.55,-0.28],[0,-0.62],[-0.38,0.28],[0.42,0.34],[0,0],[-0.72,0.06],[0.74,0.12],[-0.18,-0.28],[0.2,-0.12]];
+                spots.forEach(([ox, oy], i) => {
+                    const ex = cx + ox * r * 1.25, ey = cy + oy * r * 1.25;
+                    const ew = r * (0.24 + (i % 3) * 0.04);
+                    ctx.fillStyle = '#09090b';
+                    ctx.beginPath(); ctx.ellipse(ex, ey, ew * 1.15, ew * 0.72, (i % 2 ? 0.12 : -0.12), 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = '#e9d5ff';
+                    ctx.beginPath(); ctx.ellipse(ex, ey, ew, ew * 0.58, (i % 2 ? 0.12 : -0.12), 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = '#7e22ce';
+                    ctx.beginPath(); ctx.arc(ex, ey, ew * 0.38, 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = '#000';
+                    ctx.beginPath(); ctx.arc(ex, ey, ew * 0.18, 0, Math.PI * 2); ctx.fill();
+                });
+            } else if (entityId === 'A-90') {
+                if (t < 0.45) {
+                    ctx.fillStyle = '#f3f4f6'; ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 24;
+                    ctx.beginPath(); ctx.arc(cx, cy, r * 0.92, 0, Math.PI * 2); ctx.fill();
+                    ctx.shadowBlur = 0;
+                    ctx.fillStyle = '#000';
+                    ctx.beginPath(); ctx.ellipse(cx - r * 0.3, cy - r * 0.2, r * 0.18, r * 0.26, 0, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.ellipse(cx + r * 0.3, cy - r * 0.2, r * 0.18, r * 0.26, 0, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.36, r * 0.4, r * 0.38, 0, 0, Math.PI * 2); ctx.fill();
+                } else {
+                    ctx.fillStyle = '#dc2626';
+                    ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 35;
+                    ctx.beginPath();
+                    for (let i = 0; i < 8; i++) {
+                        const a = (i * Math.PI) / 4 + Math.PI / 8;
+                        const px = cx + Math.cos(a) * r * 1.1, py = cy + Math.sin(a) * r * 1.1;
+                        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                    }
+                    ctx.closePath(); ctx.fill();
+                    ctx.shadowBlur = 0;
+                    ctx.strokeStyle = '#fff'; ctx.lineWidth = 12; ctx.stroke();
+                    ctx.fillStyle = '#fff'; ctx.font = `900 ${Math.round(r * 0.56)}px Inter`;
+                    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                    ctx.fillText('STOP', cx, cy);
+                }
+            } else if (entityId === 'Figure') {
+                // Warm fleshy head + ribcage silhouette
+                ctx.fillStyle = '#7c2d12';
+                ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.15, r * 0.92, r * 1.25, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#450a0a';
+                ctx.beginPath(); ctx.arc(cx, cy - r * 0.12, r * 0.62, 0, Math.PI * 2); ctx.fill();
+                // Circular rows of sharp teeth
+                ctx.fillStyle = '#fef3c7';
+                for (let i = 0; i < 16; i++) {
+                    const a = (i / 16) * Math.PI * 2;
+                    ctx.save();
+                    ctx.translate(cx + Math.cos(a) * r * 0.56, cy - r * 0.12 + Math.sin(a) * r * 0.56);
+                    ctx.rotate(a + Math.PI / 2);
+                    ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(7, 0); ctx.lineTo(0, 28); ctx.closePath(); ctx.fill();
+                    ctx.restore();
+                }
+            } else if (entityId === 'Seek') {
+                // Dripping ink shadow body
+                ctx.fillStyle = '#050507';
+                ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.25, r * 0.72, r * 1.35, 0, 0, Math.PI * 2); ctx.fill();
+                for (let i = -3; i <= 3; i++) {
+                    ctx.fillRect(cx + i * r * 0.18 - 8, cy + r * 0.2, 16, r * (0.9 + Math.sin(t * 8 + i) * 0.2));
+                }
+                // Glowing white cyclops eye
+                ctx.shadowColor = '#fff'; ctx.shadowBlur = 24;
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath(); ctx.ellipse(cx, cy - r * 0.35, r * 0.42, r * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(cx, cy - r * 0.35, r * 0.13, 0, Math.PI * 2); ctx.fill();
+            } else if (entityId === 'Halt') {
+                ctx.shadowColor = '#22d3ee'; ctx.shadowBlur = 30;
+                ctx.fillStyle = '#22d3ee';
+                ctx.beginPath(); ctx.arc(cx, cy - r * 0.2, r * 0.74, Math.PI, 0); ctx.lineTo(cx + r * 0.74, cy + r * 0.95);
+                ctx.lineTo(cx, cy + r * 0.62); ctx.lineTo(cx - r * 0.74, cy + r * 0.95); ctx.closePath(); ctx.fill();
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#ecfeff';
+                ctx.beginPath(); ctx.arc(cx - r * 0.26, cy - r * 0.15, r * 0.14, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(cx + r * 0.26, cy - r * 0.15, r * 0.14, 0, Math.PI * 2); ctx.fill();
+            } else if (entityId === 'Giggle') {
+                // Dark wriggling tentacles around Giggle
+                ctx.strokeStyle = '#292524'; ctx.lineWidth = 14; ctx.lineCap = 'round';
+                for (let i = 0; i < 6; i++) {
+                    const side = i < 3 ? -1 : 1;
+                    const idx = i % 3;
+                    ctx.beginPath();
+                    ctx.moveTo(cx + side * r * 0.45, cy + r * 0.25);
+                    ctx.quadraticCurveTo(
+                        cx + side * r * (0.95 + Math.sin(t * 9 + i) * 0.18),
+                        cy + r * (0.4 + idx * 0.28),
+                        cx + side * r * (1.25 + Math.cos(t * 7 + i) * 0.15),
+                        cy + r * (0.85 + idx * 0.18)
+                    );
+                    ctx.stroke();
+                }
+                ctx.fillStyle = '#f5f5f4'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.85, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#1c1917';
+                ctx.beginPath(); ctx.arc(cx - r * 0.28, cy - r * 0.22, r * 0.16, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(cx + r * 0.28, cy - r * 0.22, r * 0.16, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(cx, cy + r * 0.12, r * 0.5, 0.08, Math.PI - 0.08); ctx.fill();
+                ctx.fillStyle = '#fff';
+                for (let i = -3; i <= 3; i++) ctx.fillRect(cx + i * r * 0.11 - 4, cy + r * 0.15, 8, r * 0.18);
+            } else if (entityId === 'Timothy') {
+                // Spider body + 8 jagged legs
+                ctx.strokeStyle = '#09090b'; ctx.lineWidth = 10;
+                for (let i = -1; i <= 1; i += 2) {
+                    for (let j = 0; j < 4; j++) {
+                        ctx.beginPath();
+                        ctx.moveTo(cx + i * r * 0.25, cy - r * 0.1 + j * r * 0.12);
+                        ctx.lineTo(cx + i * r * (0.85 + Math.sin(t * 18 + j) * 0.08), cy - r * 0.35 + j * r * 0.26);
+                        ctx.lineTo(cx + i * r * 1.15, cy + r * 0.1 + j * r * 0.24);
+                        ctx.stroke();
+                    }
+                }
+                ctx.fillStyle = '#18181b';
+                ctx.beginPath(); ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#ef4444';
+                for (let i = -1; i <= 1; i += 2) {
+                    ctx.beginPath(); ctx.arc(cx + i * r * 0.15, cy - r * 0.08, r * 0.07, 0, Math.PI * 2); ctx.fill();
+                }
+            } else if (entityId === 'Snare') {
+                // Dark muddy spike mound with rusted bloody floor spikes
+                ctx.fillStyle = '#1c1917';
+                ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.55, r * 1.15, r * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+                for (let i = -3; i <= 3; i++) {
+                    const sx = cx + i * r * 0.28;
+                    const sh = r * (0.95 + (i % 2 === 0 ? 0.28 : -0.1));
+                    ctx.fillStyle = '#78716c';
+                    ctx.beginPath(); ctx.moveTo(sx - 18, cy + r * 0.55); ctx.lineTo(sx + 18, cy + r * 0.55); ctx.lineTo(sx, cy + r * 0.55 - sh); ctx.closePath(); ctx.fill();
+                    // Bloodied spike tips
+                    ctx.fillStyle = '#991b1b';
+                    ctx.beginPath(); ctx.moveTo(sx - 7, cy + r * 0.55 - sh * 0.65); ctx.lineTo(sx + 7, cy + r * 0.55 - sh * 0.65); ctx.lineTo(sx, cy + r * 0.55 - sh); ctx.closePath(); ctx.fill();
+                }
+                ctx.fillStyle = '#ef4444'; ctx.shadowColor = '#dc2626'; ctx.shadowBlur = 22;
+                ctx.beginPath(); ctx.arc(cx, cy + r * 0.35, r * 0.14, 0, Math.PI * 2); ctx.fill();
+                ctx.shadowBlur = 0;
+            } else if (entityId === 'Hide') {
+                // Glowing angry eyes staring out from behind dark wooden closet slats
+                ctx.fillStyle = '#09090b'; ctx.fillRect(cx - r * 1.15, cy - r * 1.1, r * 2.3, r * 2.2);
+                ctx.fillStyle = '#f97316'; ctx.shadowColor = '#ea580c'; ctx.shadowBlur = 28;
+                ctx.beginPath(); ctx.ellipse(cx - r * 0.36, cy - r * 0.05, r * 0.22, r * 0.12, 0.22, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.ellipse(cx + r * 0.36, cy - r * 0.05, r * 0.22, r * 0.12, -0.22, 0, Math.PI * 2); ctx.fill();
+                ctx.shadowBlur = 0;
+                // Closet wooden slats across the front
+                ctx.fillStyle = '#2a160a';
+                for (let y = -1.0; y <= 1.0; y += 0.42) {
+                    ctx.fillRect(cx - r * 1.2, cy + y * r, r * 2.4, r * 0.22);
+                }
+            } else if (entityId === 'Dupe') {
+                // Pitch-black monster lunging out of a fake wooden door frame
+                ctx.fillStyle = '#3b210e'; ctx.fillRect(cx - r * 0.95, cy - r * 1.2, r * 1.9, r * 2.4);
+                ctx.fillStyle = '#000000'; ctx.fillRect(cx - r * 0.78, cy - r * 1.05, r * 1.56, r * 2.2);
+                ctx.fillStyle = '#f8fafc'; ctx.shadowColor = '#fff'; ctx.shadowBlur = 18;
+                ctx.beginPath(); ctx.arc(cx - r * 0.28, cy - r * 0.28, r * 0.16, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(cx + r * 0.28, cy - r * 0.28, r * 0.16, 0, Math.PI * 2); ctx.fill();
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#000';
+                ctx.beginPath(); ctx.arc(cx - r * 0.28, cy - r * 0.28, r * 0.05, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(cx + r * 0.28, cy - r * 0.28, r * 0.05, 0, Math.PI * 2); ctx.fill();
+                // Wide jagged grin
+                ctx.fillStyle = '#fef2f2';
+                for (let i = -3; i <= 3; i++) {
+                    const tx = cx + i * r * 0.17;
+                    ctx.beginPath(); ctx.moveTo(tx - 10, cy + r * 0.22); ctx.lineTo(tx + 10, cy + r * 0.22); ctx.lineTo(tx, cy + r * 0.56); ctx.closePath(); ctx.fill();
+                }
+            } else {
+                // Screech with wriggling black tentacles bursting outward
+                ctx.strokeStyle = '#050507'; ctx.lineWidth = 18; ctx.lineCap = 'round';
+                for (let i = 0; i < 8; i++) {
+                    const ang = (i / 8) * Math.PI * 2 + Math.sin(t * 10 + i) * 0.12;
+                    ctx.beginPath();
+                    ctx.moveTo(cx + Math.cos(ang) * r * 0.6, cy + Math.sin(ang) * r * 0.6);
+                    ctx.quadraticCurveTo(
+                        cx + Math.cos(ang + 0.35) * r * 1.15,
+                        cy + Math.sin(ang + 0.35) * r * 1.15,
+                        cx + Math.cos(ang) * r * 1.55,
+                        cy + Math.sin(ang) * r * 1.55
+                    );
+                    ctx.stroke();
+                }
+                ctx.fillStyle = '#09090b';
+                ctx.beginPath(); ctx.arc(cx, cy, r * 0.88, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#fef08a'; ctx.shadowColor = '#facc15'; ctx.shadowBlur = 18;
+                ctx.beginPath(); ctx.arc(cx - r * 0.28, cy - r * 0.18, r * 0.16, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(cx + r * 0.28, cy - r * 0.18, r * 0.16, 0, Math.PI * 2); ctx.fill();
+                ctx.shadowBlur = 0;
+                ctx.strokeStyle = '#fff'; ctx.lineWidth = 9;
+                ctx.beginPath(); ctx.arc(cx, cy + r * 0.24, r * 0.38, 0, Math.PI); ctx.stroke();
+            }
+            ctx.restore();
+        }
+        function makeMonsterTexture(entityId) {
+            const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+            drawMonsterFace(c.getContext('2d'), entityId, 512, 512, 0);
+            return new THREE.CanvasTexture(c);
+        }
+
+        // Three.js Setup
+        const canvas = $('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x110b07);
+        scene.fog = new THREE.FogExp2(0x110b07, 0.045);
+        const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 1.65, 5.5);
+
+        // Game State
+        const state = {
+            mode: 'menu', door: 1, hp: 100, coins: 0, hasKey: false, hasFlashlight: false, flashlightOn: false,
+            holdingPainting: false, fireplacePuzzle: null,
+            inCloset: false, closetBaseYaw: 0, isCrouched: false, isSprinting: false, yaw: 0, pitch: 0,
+            keys: {}, roomGroup: null, doorPivot: null, doorOpening: false, realDoorX: 0,
+            closets: [], drawers: [], snares: [], dupeDoors: [],
+            activeRush: null, activeEyes: null, activeHalt: null, activeGiggle: null, activeSeek: null,
+            activeFigure: null, activeScreech: null, hideTimer: 0,
+            isDarkRoom: false, flickerTimer: 0, entityCooldown: 10, mobileMode: false,
+            mpRoomCode: null, mpPlayers: ['You (Host)'],
+            joyX: 0, joyY: 0, isHost: false, mpAvatars: {}
+        };
+
+        // Lights + Player Flashlight
+        scene.add(new THREE.AmbientLight(0xffd9a0, 0.42));
+        const mainLight = new THREE.PointLight(0xffc978, 1.4, 24);
+        mainLight.position.set(0, 3.6, 0);
+        scene.add(mainLight);
+        const flashlight = new THREE.SpotLight(0xfffbeb, 0, 20, Math.PI / 5, 0.45, 1.2);
+        scene.add(flashlight);
+        scene.add(flashlight.target);
+
+        let toastTimer = null;
+        function showToast(msg, ms = 1800) {
+            const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => t.classList.add('hidden'), ms);
+        }
+
+        function updateHUD() {
+            const hudDoor = $('hud-door');
+            hudDoor.textContent = formatDoor(state.door);
+            const hasDupe = state.dupeDoors && state.dupeDoors.length > 0;
+            // Subtle "paint over" smudge on the top-left door number & key number during Dupe rooms
+            hudDoor.style.background = hasDupe ? 'linear-gradient(125deg, rgba(10,10,12,0.82) 32%, transparent 68%)' : 'none';
+            hudDoor.style.borderRadius = hasDupe ? '6px' : '0px';
+            hudDoor.style.padding = hasDupe ? '0 4px' : '0';
+            const hpVal = Math.max(0, Math.round(state.hp));
+            $('hud-hp').textContent = hpVal;
+            $('hud-hp-bar').style.width = `${hpVal}%`;
+            $('hud-coins').textContent = state.coins;
+            const keyBadge = $('hud-key-badge');
+            keyBadge.classList.toggle('hidden', !state.hasKey);
+            if (state.hasKey) {
+                keyBadge.textContent = `🔑 ${formatDoor(state.door + 1)}`;
+                keyBadge.style.backgroundImage = hasDupe ? 'linear-gradient(115deg, rgba(10,10,12,0.75) 28%, transparent 66%)' : 'none';
+            }
+            $('hud-flash-badge').classList.toggle('hidden', !state.hasFlashlight);
+            $('closet-badge').classList.toggle('hidden', !state.inCloset);
+            $('closet-overlay').classList.toggle('hidden', !state.inCloset);
+        }
+
+        // Real 3D Golden Key Mesh with attached numbered brass tag
+        function createRealKeyMesh(doorNum = 1) {
+            const g = new THREE.Group();
+            const mat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0x78350f, metalness: 0.85, roughness: 0.2 });
+            const bow = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.02, 8, 16), mat);
+            bow.rotation.x = Math.PI / 2; bow.position.x = -0.14;
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.26, 8), mat);
+            shaft.rotation.z = Math.PI / 2; shaft.position.x = 0.04;
+            const tooth1 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.07), mat);
+            tooth1.position.set(0.11, 0, 0.04);
+            const tooth2 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.05), mat);
+            tooth2.position.set(0.16, 0, 0.03);
+            const tag = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.16, 0.08),
+                new THREE.MeshBasicMaterial({ map: makeKeyTagTexture(doorNum), side: THREE.DoubleSide })
+            );
+            tag.rotation.x = -Math.PI / 2;
+            tag.position.set(-0.14, 0.03, 0.11);
+            g.add(bow, shaft, tooth1, tooth2, tag);
+            return g;
+        }
+
+        // Openable Wooden Drawer Cabinet (with solid 3D drawer box!)
+        function createDrawer(x, z, rotY, lootType) {
+            const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY;
+            const bodyMat = new THREE.MeshStandardMaterial({ map: TEX_DOOR_WOOD, color: 0x6b4423 });
+            const insideMat = new THREE.MeshStandardMaterial({ color: 0x3b2314 });
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 0.65), bodyMat);
+            body.position.y = 0.45;
+            const tray = new THREE.Group(); tray.position.set(0, 0.62, 0.02);
+            // Front face + knob
+            const face = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.28, 0.06), new THREE.MeshStandardMaterial({ map: TEX_DOOR_WOOD }));
+            face.position.z = 0.32;
+            const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.7 }));
+            knob.position.set(0, 0, 0.37);
+            // Solid drawer box walls (bottom, left, right, back) so it never floats!
+            const trayBottom = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.04, 0.56), insideMat);
+            trayBottom.position.set(0, -0.1, 0.02);
+            const trayLeft = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.56), insideMat);
+            trayLeft.position.set(-0.42, -0.01, 0.02);
+            const trayRight = trayLeft.clone(); trayRight.position.x = 0.42;
+            const trayBack = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.22, 0.04), insideMat);
+            trayBack.position.set(0, -0.01, -0.24);
+            tray.add(face, knob, trayBottom, trayLeft, trayRight, trayBack);
+            let lootMesh = null;
+            if (lootType === 'key') {
+                lootMesh = createRealKeyMesh(state.door + 1); lootMesh.position.set(0, -0.03, 0.12); tray.add(lootMesh);
+            } else if (lootType === 'coin') {
+                lootMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.03, 14), new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x713f12, metalness: 0.85 }));
+                lootMesh.position.set(0, -0.05, 0.12); tray.add(lootMesh);
+            } else if (lootType === 'flashlight') {
+                lootMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.32, 10), new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.6 }));
+                lootMesh.rotation.z = Math.PI / 2; lootMesh.position.set(0, -0.03, 0.12); tray.add(lootMesh);
+            }
+            g.add(body, tray);
+            g.userData = { tray, open: false, lootType, lootMesh, lootTaken: !lootType };
+            return g;
+        }
+
+        function createDoor(doorNum, x, z, isFake = false) {
+            const g = new THREE.Group(); g.position.set(x, 0, z);
+            const frameMat = new THREE.MeshStandardMaterial({ color: 0x2d1a0d });
+            const left = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.05, 0.34), frameMat); left.position.set(-1.08, 1.52, 0);
+            const right = left.clone(); right.position.x = 1.08;
+            const top = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.24, 0.34), frameMat); top.position.set(0, 3.02, 0);
+            const pivot = new THREE.Group(); pivot.position.set(-0.96, 0, 0);
+            const panel = new THREE.Mesh(new THREE.BoxGeometry(1.92, 2.9, 0.14), new THREE.MeshStandardMaterial({ map: TEX_DOOR_WOOD }));
+            panel.position.set(0.96, 1.45, 0);
+            const knob = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.7, roughness: 0.3 }));
+            knob.position.set(1.72, 1.25, 0.12);
+            const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.36), new THREE.MeshBasicMaterial({ map: makeDoorPlaqueTexture(doorNum, isFake) }));
+            plaque.position.set(0.96, 2.15, 0.1);
+            pivot.add(panel, knob, plaque);
+            g.add(left, right, top, pivot);
+            return { group: g, pivot, isFake };
+        }
+
+        function createCloset(x, z, rotY) {
+            const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY;
+            const body = new THREE.Mesh(
+                new THREE.BoxGeometry(1.6, 2.6, 1.1),
+                new THREE.MeshStandardMaterial({ map: TEX_DOOR_WOOD, color: 0x5c361a, side: THREE.DoubleSide })
+            );
+            body.position.y = 1.3;
+            const dLPivot = new THREE.Group(); dLPivot.position.set(-0.74, 1.3, 0.56);
+            const dL = new THREE.Mesh(new THREE.BoxGeometry(0.72, 2.3, 0.08), new THREE.MeshStandardMaterial({ map: TEX_DOOR_WOOD }));
+            dL.position.x = 0.36; dLPivot.add(dL);
+            const dRPivot = new THREE.Group(); dRPivot.position.set(0.74, 1.3, 0.56);
+            const dR = new THREE.Mesh(new THREE.BoxGeometry(0.72, 2.3, 0.08), new THREE.MeshStandardMaterial({ map: TEX_DOOR_WOOD }));
+            dR.position.x = -0.36; dRPivot.add(dR);
+            g.add(body, dLPivot, dRPivot);
+            g.userData = { dLPivot, dRPivot, openTarget: 0 };
+            return g;
+        }
+
+        function clearRoom() {
+            if (state.roomGroup) scene.remove(state.roomGroup);
+            if (state.activeRush) { scene.remove(state.activeRush.mesh); state.activeRush = null; }
+            if (state.activeEyes) { scene.remove(state.activeEyes.mesh); state.activeEyes = null; }
+            if (state.activeHalt) { scene.remove(state.activeHalt.mesh); state.activeHalt = null; }
+            if (state.activeGiggle) { scene.remove(state.activeGiggle.mesh); state.activeGiggle = null; }
+            if (state.activeSeek) { scene.remove(state.activeSeek.mesh); state.activeSeek = null; }
+            if (state.activeFigure) { scene.remove(state.activeFigure.mesh); state.activeFigure = null; }
+            if (state.activeScreech) { state.activeScreech = null; }
+            state.hideTimer = 0;
+            state.closets = []; state.drawers = []; state.snares = []; state.dupeDoors = []; state.doorOpening = false;
+            state.fireplacePuzzle = null; state.holdingPainting = false;
+        }
+
+        function generateRoom(doorNum) {
+            clearRoom();
+            const g = new THREE.Group();
+            const isGrand = doorNum % 5 === 0;
+            const isMoonlit = !isGrand && doorNum > 2 && doorNum % 4 === 0;
+            const isFireplaceRoom = !isGrand && !isMoonlit && doorNum > 1 && doorNum % 3 === 0;
+            const roomLen = isGrand ? 24 : isMoonlit ? 19 : 16;
+            const roomW = isGrand ? 13 : isMoonlit ? 11 : 9;
+            const roomH = isGrand ? 4.8 : 4.2;
+            state.roomW = roomW; state.roomLen = roomLen;
+            state.isDarkRoom = !isMoonlit && doorNum > 2 && Math.random() < 0.22;
+            mainLight.color.setHex(isMoonlit ? 0x60a5fa : 0xffc978);
+            mainLight.intensity = state.isDarkRoom ? 0.14 : isMoonlit ? 1.15 : 1.4;
+            scene.fog.color.setHex(isMoonlit ? 0x0b1730 : 0x110b07);
+            if (state.isDarkRoom && state.mode === 'playing') showToast('Dark room! Press [F] if you found a Flashlight.', 2000);
+            if (isMoonlit && state.mode === 'playing') showToast('Moonlit Hallway...', 1800);
+            if (isFireplaceRoom && state.mode === 'playing') showToast('Find the Painting and place it in the empty frame!', 2400);
+
+            const floor = new THREE.Mesh(new THREE.BoxGeometry(roomW, 0.2, roomLen), new THREE.MeshStandardMaterial({ map: TEX_FLOOR }));
+            floor.position.y = -0.1;
+            const carpet = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.22, roomLen), new THREE.MeshStandardMaterial({ map: TEX_CARPET }));
+            carpet.position.y = -0.09;
+            const ceiling = new THREE.Mesh(new THREE.BoxGeometry(roomW, 0.2, roomLen), new THREE.MeshStandardMaterial({ color: isMoonlit ? 0x0f172a : 0x1c140e }));
+            ceiling.position.y = roomH;
+            const wallMat = new THREE.MeshStandardMaterial({ map: TEX_WALL, color: isMoonlit ? 0x93c5fd : 0xffffff });
+            const wallL = new THREE.Mesh(new THREE.BoxGeometry(0.25, roomH, roomLen), wallMat); wallL.position.set(-roomW / 2, roomH / 2, 0);
+            const wallR = wallL.clone(); wallR.position.x = roomW / 2;
+            const wallBack = new THREE.Mesh(new THREE.BoxGeometry(roomW, roomH, 0.25), wallMat); wallBack.position.set(0, roomH / 2, roomLen / 2);
+            const wallFront = new THREE.Mesh(new THREE.BoxGeometry(roomW, roomH, 0.25), wallMat); wallFront.position.set(0, roomH / 2, -roomLen / 2);
+            g.add(floor, carpet, ceiling, wallL, wallR, wallBack, wallFront);
+
+            // Moonlit glowing arched windows
+            if (isMoonlit) {
+                const winMat = new THREE.MeshBasicMaterial({ color: 0xbfdbfe });
+                for (let z = -5; z <= 5; z += 5) {
+                    const wL = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.2), winMat);
+                    wL.rotation.y = Math.PI / 2; wL.position.set(-roomW / 2 + 0.14, 2.3, z);
+                    const wR = wL.clone(); wR.rotation.y = -Math.PI / 2; wR.position.x = roomW / 2 - 0.14;
+                    g.add(wL, wR);
+                }
+            }
+
+            // Grand room stone pillars
+            if (isGrand) {
+                const pilMat = new THREE.MeshStandardMaterial({ color: 0x3f2a1d });
+                [[-3.8, -5], [3.8, -5], [-3.8, 3], [3.8, 3]].forEach(([px, pz]) => {
+                    const p = new THREE.Mesh(new THREE.BoxGeometry(0.8, roomH, 0.8), pilMat);
+                    p.position.set(px, roomH / 2, pz); g.add(p);
+                });
+            }
+
+            // Randomize Real vs Dupe door positions (so the real door isn't always straight ahead!)
+            const hasDupe = !isFireplaceRoom && doorNum > 1 && Math.random() < 0.4;
+            let realDoorX = 0;
+            if (hasDupe) {
+                const spots = [-2.9, 2.9];
+                const realIdx = Math.random() < 0.5 ? 0 : 1;
+                realDoorX = spots[realIdx];
+                const fakeX = spots[1 - realIdx];
+                const fakeDoor = createDoor(doorNum + 2, fakeX, -roomLen / 2 + 0.14, true);
+                g.add(fakeDoor.group);
+                state.dupeDoors.push(fakeDoor);
+            }
+            state.realDoorX = realDoorX;
+            const realDoor = createDoor(doorNum + 1, realDoorX, -roomLen / 2 + 0.14, false);
+            g.add(realDoor.group);
+            state.doorPivot = realDoor.pivot;
+
+            // Preview hallway of the "next room" visible straight through the open front door!
+            const nextGroup = new THREE.Group();
+            nextGroup.position.set(realDoorX, 0, -roomLen / 2 - 4.0);
+            const nFloor = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.2, 8), new THREE.MeshStandardMaterial({ map: TEX_FLOOR }));
+            nFloor.position.y = -0.1;
+            const nCarpet = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 8), new THREE.MeshStandardMaterial({ map: TEX_CARPET }));
+            nCarpet.position.y = -0.09;
+            const nCeil = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.2, 8), new THREE.MeshStandardMaterial({ color: 0x1c140e }));
+            nCeil.position.y = 3.8;
+            const nWallMat = new THREE.MeshStandardMaterial({ map: TEX_WALL });
+            const nWL = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.8, 8), nWallMat); nWL.position.set(-2.75, 1.9, 0);
+            const nWR = nWL.clone(); nWR.position.x = 2.75;
+            const nBack = new THREE.Mesh(new THREE.BoxGeometry(5.5, 3.8, 0.25), nWallMat); nBack.position.set(0, 1.9, -4);
+            const nLight = new THREE.PointLight(0xffc978, 1.0, 10); nLight.position.set(0, 2.8, 0);
+            nextGroup.add(nFloor, nCarpet, nCeil, nWL, nWR, nBack, nLight);
+            g.add(nextGroup);
+
+            // Fireplace Painting Puzzle Room (place the painting to sink the fireplace!)
+            if (isFireplaceRoom) {
+                const fp = new THREE.Mesh(
+                    new THREE.BoxGeometry(2.6, 2.8, 0.9),
+                    new THREE.MeshStandardMaterial({ color: 0x3f3f46 })
+                );
+                fp.position.set(0, 1.4, -roomLen / 2 + 0.55);
+                g.add(fp);
+
+                const framePos = new THREE.Vector3(roomW / 2 - 0.16, 1.8, 2.0);
+                const frame = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.12, 1.3, 1.6),
+                    new THREE.MeshStandardMaterial({ color: 0x78350f })
+                );
+                frame.position.copy(framePos);
+                g.add(frame);
+
+                const art = new THREE.Mesh(
+                    new THREE.PlaneGeometry(1.4, 1.1),
+                    new THREE.MeshBasicMaterial({ color: 0x60a5fa, side: THREE.DoubleSide })
+                );
+                art.rotation.y = -Math.PI / 2;
+                art.position.set(framePos.x - 0.08, framePos.y, framePos.z);
+                art.visible = false;
+                g.add(art);
+
+                // Loose painting leaning against left wall
+                const pickup = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.1, 1.4), new THREE.MeshStandardMaterial({ color: 0x60a5fa }));
+                pickup.position.set(-roomW / 2 + 0.45, 0.85, 2.0);
+                g.add(pickup);
+
+                state.fireplacePuzzle = { fireplace: fp, pickup, art, framePos, solved: false, sinkProgress: 0 };
+            }
+
+            // Openable wooden drawers with randomized Key placement, Coins, Flashlight, or Timothy!
+            const needsKey = !isFireplaceRoom && doorNum % 2 === 0;
+            state.hasKey = !needsKey;
+            const dSpots = [
+                [-roomW / 2 + 0.85, -0.3, Math.PI / 2],
+                [roomW / 2 - 0.85, -0.3, -Math.PI / 2],
+                [roomW / 2 - 0.85, 5.2, -Math.PI / 2]
+            ];
+            const keyIdx = Math.floor(Math.random() * dSpots.length);
+            dSpots.forEach(([dx, dz, ry], idx) => {
+                let loot = null;
+                if (needsKey && idx === keyIdx) loot = 'key';
+                else if (!state.hasFlashlight && Math.random() < 0.45) loot = 'flashlight';
+                else if (Math.random() < 0.3) loot = 'timothy';
+                else if (Math.random() < 0.7) loot = 'coin';
+                const d = createDrawer(dx, dz, ry, loot); g.add(d); state.drawers.push(d);
+            });
+
+            // Restore 4 wooden hiding closets per room (2 on each wall)
+            const cSpots = [
+                [-roomW / 2 + 0.75, -3.5, Math.PI / 2],
+                [roomW / 2 - 0.75, -3.5, -Math.PI / 2],
+                [-roomW / 2 + 0.75, 2.8, Math.PI / 2],
+                [roomW / 2 - 0.75, 2.8, -Math.PI / 2]
+            ];
+            cSpots.forEach(([cx, cz, ry]) => {
+                const c = createCloset(cx, cz, ry);
+                g.add(c);
+                state.closets.push(c);
+            });
+
+            // Snare floor spike trap
+            if (doorNum > 1 && Math.random() < 0.45) {
+                const sn = new THREE.Group();
+                const mound = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.72, 0.14, 12), new THREE.MeshStandardMaterial({ color: 0x262626 }));
+                mound.position.y = 0.07; sn.add(mound);
+                for (let i = 0; i < 6; i++) {
+                    const a = (i / 6) * Math.PI * 2;
+                    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.32, 6), new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.6 }));
+                    spike.position.set(Math.cos(a) * 0.28, 0.22, Math.sin(a) * 0.28);
+                    sn.add(spike);
+                }
+                sn.position.set((Math.random() - 0.5) * 2.4, 0, -1 + Math.random() * 4);
+                g.add(sn); state.snares.push({ mesh: sn, cd: 0 });
+            }
+
+            scene.add(g);
+            state.roomGroup = g;
+            updateHUD();
+        }
+
+        // Entity Spawners
+        function spawnRush(isAmbush = false) {
+            if (state.activeRush || state.flickerTimer > 0) return;
+            state.flickerTimer = 2.0;
+            showToast(isAmbush ? 'Lights flickering! AMBUSH approaching—HIDE!' : 'Lights flickering! RUSH approaching—HIDE!', 2400);
+            sfx.scare();
+            setTimeout(() => {
+                if (state.mode !== 'playing') return;
+                const g = new THREE.Group();
+                const tex = makeMonsterTexture(isAmbush ? 'Ambush' : 'Rush');
+                // Large main screaming face that always faces the player
+                const face = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
+                // Thick dark smoky volume sphere + glowing core so it never looks thin from the side!
+                const smokeCore = new THREE.Mesh(
+                    new THREE.SphereGeometry(2.1, 14, 12),
+                    new THREE.MeshBasicMaterial({ color: isAmbush ? 0x052e16 : 0x0a0a0c, transparent: true, opacity: 0.72 })
+                );
+                const aura = new THREE.PointLight(isAmbush ? 0x22c55e : 0xef4444, 3.5, 16);
+                g.add(smokeCore, face, aura);
+                // Trailing smoke puffs behind Rush/Ambush
+                const trailMat = new THREE.MeshBasicMaterial({ color: isAmbush ? 0x166534 : 0x18181b, transparent: true, opacity: 0.48 });
+                for (let i = 1; i <= 5; i++) {
+                    const puff = new THREE.Mesh(new THREE.SphereGeometry(1.7 - i * 0.2, 10, 8), trailMat);
+                    puff.position.set((Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 0.6, i * 1.6);
+                    g.add(puff);
+                }
+                g.position.set(0, 1.85, 13);
+                scene.add(g);
+                state.activeRush = { mesh: g, face, isAmbush, killed: false };
+            }, 2000);
+        }
+        function spawnEyes() {
+            if (state.activeEyes) return;
+            const m = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.3), new THREE.MeshBasicMaterial({ map: makeMonsterTexture('Eyes'), transparent: true, side: THREE.DoubleSide }));
+            m.position.set((Math.random() < 0.5 ? -2.4 : 2.4), 2.1, -3.5);
+            scene.add(m);
+            state.activeEyes = { mesh: m, timer: 6.5 };
+            showToast('Eyes appeared! Look away!', 1800);
+        }
+        function spawnGiggle() {
+            if (state.activeGiggle) return;
+            const m = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), new THREE.MeshBasicMaterial({ map: makeMonsterTexture('Giggle'), transparent: true, side: THREE.DoubleSide }));
+            m.position.set((Math.random() - 0.5) * 1.6, 3.55, -0.5);
+            scene.add(m);
+            state.activeGiggle = { mesh: m, timer: 10 };
+            showToast('Check the ceiling... Giggle is above!', 1800);
+        }
+        function spawnHalt() {
+            if (state.activeHalt) return;
+            const m = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.0), new THREE.MeshBasicMaterial({ map: makeMonsterTexture('Halt'), transparent: true, side: THREE.DoubleSide }));
+            m.position.set(0, 1.8, camera.position.z - 6.5);
+            scene.add(m);
+            state.activeHalt = { mesh: m, timer: 9.0, flipTimer: 2.8, behind: false, hitCd: 0 };
+            showToast('HALT! Run away & TURN AROUND when it flashes!', 2000);
+            sfx.scare();
+        }
+        function spawnScreech() {
+            if (state.activeScreech) return;
+            sfx.beep(1200, 0.08, 'sawtooth', 0.06);
+            showToast('Psst! Look around quickly for SCREECH!', 1800);
+            state.activeScreech = { timer: 2.8, startYaw: state.yaw };
+        }
+        function spawnFigure() {
+            if (state.activeFigure) return;
+            const m = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 3.2), new THREE.MeshBasicMaterial({ map: makeMonsterTexture('Figure'), transparent: true, side: THREE.DoubleSide }));
+            m.position.set(-2.5, 1.6, -2.5);
+            scene.add(m);
+            state.activeFigure = { mesh: m, dir: 1, timer: 14, hitCd: 0 };
+            showToast('FIGURE is patrolling! Crouch [C] to stay silent!', 2200);
+            sfx.scare();
+        }
+        function spawnA90() {
+            showToast('STOP! DO NOT MOVE!', 1200);
+            sfx.scare();
+            const ov = $('a90-overlay'), c = $('a90-canvas'), ctx = c.getContext('2d');
+            ov.classList.remove('hidden');
+            ctx.clearRect(0, 0, c.width, c.height); drawMonsterFace(ctx, 'A-90', c.width, c.height, 0);
+            setTimeout(() => { ctx.clearRect(0, 0, c.width, c.height); drawMonsterFace(ctx, 'A-90', c.width, c.height, 1); }, 450);
+            const sx = camera.position.x, sz = camera.position.z;
+            setTimeout(() => {
+                ov.classList.add('hidden');
+                if (state.mode !== 'playing') return;
+                if (Math.hypot(camera.position.x - sx, camera.position.z - sz) > 0.15) {
+                    takeDamage(35, 'A-90');
+                    playKillCam('A-90', false, null, 1500);
+                }
+            }, 1050);
+        }
+        function spawnSeek() {
+            if (state.activeSeek) return;
+            showToast('SEEK is rising from the ink pool! RUN!', 2200);
+            sfx.scare();
+            const g = new THREE.Group();
+            const pool = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.9, 0.08, 24), new THREE.MeshBasicMaterial({ color: 0x050507 }));
+            pool.position.y = 0.04;
+            const figure = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.0), new THREE.MeshBasicMaterial({ map: makeMonsterTexture('Seek'), transparent: true, side: THREE.DoubleSide }));
+            figure.position.y = -1.6;
+            g.add(pool, figure); g.position.set(0, 0, 10.5); scene.add(g);
+            state.activeSeek = { mesh: g, figure, riseProgress: 0, timer: 6.5 };
+        }
+
+        function triggerHurtEffect() {
+            const v = $('hurt-vignette');
+            v.classList.remove('hidden'); v.style.opacity = '1';
+            document.body.classList.add('shake');
+            sfx.hurt();
+            setTimeout(() => { v.style.opacity = '0'; document.body.classList.remove('shake'); }, 260);
+        }
+
+        function takeDamage(amount, killer) {
+            if (state.mode !== 'playing') return;
+            state.hp = Math.max(0, state.hp - amount);
+            triggerHurtEffect();
+            updateHUD();
+            if (state.hp <= 0) {
+                state.mode = 'dead';
+                if (document.pointerLockElement) document.exitPointerLock();
+                const info = MONSTERS.find(m => m.id === killer) || MONSTERS[0];
+                $('death-killer').textContent = `Killed by ${info.id}`;
+                $('death-why').textContent = info.why;
+                $('death-tip').textContent = info.tip;
+                playKillCam(info.id, false, () => {
+                    $('hud').classList.add('hidden');
+                    $('death-screen').classList.remove('hidden');
+                }, 2000);
+            }
+        }
+
+        // Authentic 2D Jumpscare Kill Cam
+        let kcAnim = null;
+        function playKillCam(entityId, allowClose, onDone, duration = 2000) {
+            const modal = $('killcam-modal');
+            modal.classList.remove('hidden');
+            $('killcam-title').textContent = entityId.toUpperCase();
+            $('btn-close-killcam').classList.toggle('hidden', !allowClose);
+            const kc = $('killcam-canvas'); kc.width = window.innerWidth; kc.height = window.innerHeight;
+            const ctx = kc.getContext('2d');
+            const start = performance.now();
+            sfx.scare();
+            function loop(now) {
+                const t = (now - start) / 1000;
+                const w = kc.width, h = kc.height;
+                // Dramatic strobe / vignette background
+                const flash = Math.random() < 0.12;
+                ctx.fillStyle = flash
+                    ? (entityId === 'Ambush' ? '#052e16' : entityId === 'Halt' ? '#164e63' : '#450a0a')
+                    : (entityId === 'Halt' ? '#041a24' : '#050304');
+                ctx.fillRect(0, 0, w, h);
+
+                // Heavy zoom + aggressive shake
+                const zoom = Math.min(1.0 + t * 0.55, 1.55) + Math.sin(t * 45) * 0.04;
+                const sx = (Math.random() - 0.5) * 42;
+                const sy = (Math.random() - 0.5) * 42;
+                ctx.save();
+                ctx.translate(w / 2 + sx, h / 2 + sy);
+                ctx.scale(zoom, zoom);
+                ctx.translate(-w / 2, -h / 2);
+                drawMonsterFace(ctx, entityId, w, h, t);
+                ctx.restore();
+
+                // Horror static scanlines
+                ctx.fillStyle = 'rgba(255,255,255,0.06)';
+                for (let y = 0; y < h; y += 6) {
+                    if (Math.random() < 0.25) ctx.fillRect(0, y, w, 2);
+                }
+
+                // Deep crimson/dark vignette
+                const vig = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.22, w / 2, h / 2, Math.max(w, h) * 0.65);
+                vig.addColorStop(0, 'rgba(0,0,0,0)');
+                vig.addColorStop(1, 'rgba(0,0,0,0.85)');
+                ctx.fillStyle = vig; ctx.fillRect(0, 0, w, h);
+
+                if (!modal.classList.contains('hidden')) kcAnim = requestAnimationFrame(loop);
+            }
+            kcAnim = requestAnimationFrame(loop);
+            if (!allowClose) {
+                setTimeout(() => {
+                    modal.classList.add('hidden');
+                    cancelAnimationFrame(kcAnim);
+                    if (onDone) onDone();
+                }, duration);
+            }
+        }
+
+        // Build Survival Guide
+        const guideGrid = $('guide-grid');
+        MONSTERS.forEach(m => {
+            const card = document.createElement('div');
+            card.className = 'p-4 rounded-2xl bg-stone-900/90 border border-amber-500/25 flex flex-col justify-between gap-2';
+            card.innerHTML = `
+                <div>
+                    <div class="text-base font-black text-amber-200">${m.id}</div>
+                    <p class="text-xs text-stone-300 mt-1">${m.tip}</p>
+                </div>
+                <button class="mt-2 py-2 rounded-xl bg-red-600/80 hover:bg-red-500 text-white text-xs font-bold">Preview Kill Cam</button>
+            `;
+            card.querySelector('button').addEventListener('click', () => playKillCam(m.id, true));
+            guideGrid.appendChild(card);
+        });
+
+        function startGame() {
+            state.mode = 'playing'; state.door = 1; state.hp = 100; state.coins = 0; state.hasKey = true;
+            state.inCloset = false; state.isCrouched = false; state.yaw = 0; state.pitch = 0;
+            state.entityCooldown = 10; state.flickerTimer = 0;
+            camera.position.set(0, 1.65, 5.5);
+            $('start-menu').classList.add('hidden');
+            $('death-screen').classList.add('hidden');
+            $('hud').classList.remove('hidden');
+            $('crosshair').classList.toggle('hidden', state.mobileMode);
+            $('mobile-controls').classList.toggle('hidden', !state.mobileMode);
+            generateRoom(1);
+            showToast('Welcome to the Hotel. Open doors to survive!', 2200);
+        }
+
+        function handleInteract() {
+            if (state.mode !== 'playing') return;
+            if (state.inCloset) {
+                state.inCloset = false;
+                for (const c of state.closets) {
+                    if (Math.hypot(camera.position.x - c.position.x, camera.position.z - c.position.z) < 2.2) {
+                        c.userData.openTarget = 1.25;
+                        setTimeout(() => { c.userData.openTarget = 0; }, 320);
+                        const exitX = c.position.x + (c.rotation.y > 0 ? 1.5 : -1.5);
+                        camera.position.set(exitX, 1.65, c.position.z);
+                        break;
+                    }
+                }
+                sfx.door(); updateHUD(); return;
+            }
+            // Fireplace Painting Puzzle interaction
+            if (state.fireplacePuzzle && !state.fireplacePuzzle.solved) {
+                const fp = state.fireplacePuzzle;
+                if (!state.holdingPainting && Math.hypot(camera.position.x - fp.pickup.position.x, camera.position.z - fp.pickup.position.z) < 2.4) {
+                    state.holdingPainting = true; fp.pickup.visible = false;
+                    sfx.key(); showToast('Picked up Painting! Place it on the empty wall frame.', 1800); return;
+                }
+                if (state.holdingPainting && Math.hypot(camera.position.x - fp.framePos.x, camera.position.z - fp.framePos.z) < 2.8) {
+                    state.holdingPainting = false; fp.art.visible = true; fp.solved = true;
+                    sfx.door(); showToast('The fireplace is sinking down!', 2000); return;
+                }
+            }
+            // Drawers (Key / Coins / Flashlight / Timothy)
+            for (const d of state.drawers) {
+                if (Math.hypot(camera.position.x - d.position.x, camera.position.z - d.position.z) < 2.2) {
+                    if (!d.userData.open) {
+                        d.userData.open = true; sfx.door();
+                        if (d.userData.lootType === 'timothy' && !d.userData.lootTaken) {
+                            d.userData.lootTaken = true;
+                            takeDamage(5, 'Timothy');
+                            playKillCam('Timothy', false, null, 750);
+                            showToast('AH! Timothy the spider bit you! -5 HP', 1600);
+                            return;
+                        }
+                        if (!d.userData.lootTaken) showToast(`Press [E] again to take ${d.userData.lootType.toUpperCase()}!`, 1400);
+                        return;
+                    } else if (!d.userData.lootTaken) {
+                        d.userData.lootTaken = true;
+                        if (d.userData.lootMesh) d.userData.tray.remove(d.userData.lootMesh);
+                        if (d.userData.lootType === 'key') { state.hasKey = true; sfx.key(); showToast(`Took Golden Key #${formatDoor(state.door + 1)}!`); }
+                        else if (d.userData.lootType === 'coin') { state.coins += 25; sfx.key(); showToast('+25 Coins!'); }
+                        else if (d.userData.lootType === 'flashlight') { state.hasFlashlight = true; state.flashlightOn = true; sfx.key(); showToast('Found a Flashlight! Press [F] to toggle.'); }
+                        updateHUD(); return;
+                    }
+                }
+            }
+            // Closets
+            for (const c of state.closets) {
+                if (Math.hypot(camera.position.x - c.position.x, camera.position.z - c.position.z) < 2.2) {
+                    state.inCloset = true;
+                    // Swing closet doors open to step in, then shut them behind you
+                    c.userData.openTarget = 1.25;
+                    setTimeout(() => { c.userData.openTarget = 0; }, 320);
+                    camera.position.set(c.position.x, 1.55, c.position.z);
+                    state.closetBaseYaw = c.rotation.y > 0 ? -Math.PI / 2 : Math.PI / 2;
+                    state.yaw = state.closetBaseYaw; state.pitch = 0;
+                    sfx.door(); updateHUD(); return;
+                }
+            }
+            // Dupe fake doors (require a key to try, without consuming it!)
+            for (const dd of state.dupeDoors) {
+                if (Math.hypot(camera.position.x - dd.group.position.x, camera.position.z - dd.group.position.z) < 2.5) {
+                    if (!state.hasKey) { showToast(`Locked! Find Key #${formatDoor(state.door + 1)} first.`, 1800); return; }
+                    takeDamage(35, 'Dupe');
+                    playKillCam('Dupe', false, null, 1300);
+                    showToast('DUPE! Your key was NOT used.', 1800);
+                    return;
+                }
+            }
+            // Real front door (using randomized realDoorX!)
+            const frontZ = -state.roomLen / 2 + 0.14;
+            if (Math.hypot(camera.position.x - state.realDoorX, camera.position.z - frontZ) < 2.6) {
+                if (state.fireplacePuzzle && !state.fireplacePuzzle.solved) { showToast('Place the painting to lower the fireplace first!', 1800); return; }
+                if (!state.hasKey) { showToast(`Locked! Open a drawer to find Key #${formatDoor(state.door + 1)}.`, 1800); return; }
+                state.doorOpening = true; sfx.door(); showToast('Walk through the door!', 1200);
+            }
+        }
+
+        // Event Listeners
+        $('btn-start').addEventListener('click', startGame);
+        $('btn-retry').addEventListener('click', startGame);
+        $('btn-mode-pc').addEventListener('click', () => { state.mobileMode = false; $('btn-mode-pc').className = 'px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 text-stone-950 shadow'; $('btn-mode-mobile').className = 'px-4 py-1.5 rounded-xl text-xs font-bold bg-stone-800 text-amber-200 border border-amber-500/30'; });
+        $('btn-mode-mobile').addEventListener('click', () => { state.mobileMode = true; $('btn-mode-mobile').className = 'px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 text-stone-950 shadow'; $('btn-mode-pc').className = 'px-4 py-1.5 rounded-xl text-xs font-bold bg-stone-800 text-amber-200 border border-amber-500/30'; });
+        $('btn-open-guide').addEventListener('click', () => $('guide-modal').classList.remove('hidden'));
+        $('btn-hud-guide').addEventListener('click', () => $('guide-modal').classList.remove('hidden'));
+        $('btn-close-guide').addEventListener('click', () => $('guide-modal').classList.add('hidden'));
+        $('btn-close-killcam').addEventListener('click', () => { $('killcam-modal').classList.add('hidden'); cancelAnimationFrame(kcAnim); });
+
+        // Multiplayer UI (Real-time Room System)
+        let mpDb = null, mpAuth = null, mpUser = null, mpUnsub = null, mpSyncTimer = 0;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'doors-100-rooms';
+        async function ensureMultiplayerReady() {
+            if (mpDb) return true;
+            try {
+                const { initializeApp } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js');
+                const { getAuth, signInAnonymously, signInWithCustomToken } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js');
+                const { getFirestore } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+                const cfg = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+                if (!cfg) return false;
+                const app = initializeApp(cfg);
+                mpAuth = getAuth(app);
+                mpDb = getFirestore(app);
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(mpAuth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(mpAuth);
+                }
+                mpUser = mpAuth.currentUser;
+                return !!mpUser;
+            } catch (e) {
+                return false;
+            }
+        }
+        async function syncRoomSubscription(code) {
+            const ok = await ensureMultiplayerReady();
+            if (!ok || !mpUser) return;
+            const { doc, onSnapshot, collection, setDoc } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+            if (mpUnsub) mpUnsub();
+            const roomDoc = doc(mpDb, 'artifacts', appId, 'public', 'data', 'rooms', code);
+            const playersCol = collection(mpDb, 'artifacts', appId, 'public', 'data', `room_${code}_players`);
+            await setDoc(doc(playersCol, mpUser.uid), {
+                name: state.isHost ? 'Host' : 'Player',
+                x: camera.position.x, y: camera.position.y, z: camera.position.z,
+                door: state.door, updatedAt: Date.now()
+            }, { merge: true });
+            onSnapshot(roomDoc, snap => {
+                const data = snap.data();
+                if (!data) return;
+                if (data.started && state.mode === 'menu') {
+                    $('mp-modal').classList.add('hidden');
+                    startGame();
+                }
+                if (data.door && data.door > state.door && state.mode === 'playing') {
+                    state.door = data.door;
+                    camera.position.set(0, 1.65, 5.5);
+                    generateRoom(state.door);
+                }
+            }, () => {});
+            mpUnsub = onSnapshot(playersCol, snap => {
+                const list = [];
+                const activeIds = new Set();
+                snap.forEach(d => {
+                    const p = d.data();
+                    const isMe = mpUser && d.id === mpUser.uid;
+                    activeIds.add(d.id);
+                    list.push(`<div class="px-3 py-2 rounded-xl bg-stone-900 ${isMe ? 'text-emerald-300' : 'text-amber-200'} font-bold">${p.name === 'Host' ? '👑' : '👤'} ${p.name}${isMe ? ' (You)' : ''}</div>`);
+                    if (!isMe && state.mode === 'playing') {
+                        if (!state.mpAvatars[d.id]) {
+                            const av = new THREE.Mesh(
+                                new THREE.BoxGeometry(0.65, 1.55, 0.45),
+                                new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x064e3b })
+                            );
+                            scene.add(av);
+                            state.mpAvatars[d.id] = av;
+                        }
+                        state.mpAvatars[d.id].position.set(p.x || 0, 0.8, p.z || 4);
+                    }
+                });
+                Object.keys(state.mpAvatars).forEach(id => {
+                    if (!activeIds.has(id)) {
+                        scene.remove(state.mpAvatars[id]);
+                        delete state.mpAvatars[id];
+                    }
+                });
+                $('mp-player-list').innerHTML = list.join('');
+            }, () => {});
+        }
+        $('btn-open-mp').addEventListener('click', () => $('mp-modal').classList.remove('hidden'));
+        $('btn-close-mp').addEventListener('click', () => $('mp-modal').classList.add('hidden'));
+        $('btn-create-room').addEventListener('click', async () => {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            state.mpRoomCode = Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+            state.isHost = true;
+            $('mp-room-code').textContent = `/${state.mpRoomCode}`;
+            $('mp-setup').classList.add('hidden'); $('mp-lobby').classList.remove('hidden');
+            $('mp-player-list').innerHTML = `<div class="px-3 py-2 rounded-xl bg-stone-900 text-emerald-300 font-bold">👑 You (Host)</div>`;
+            const ok = await ensureMultiplayerReady();
+            if (ok && mpUser) {
+                const { doc, setDoc } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+                await setDoc(doc(mpDb, 'artifacts', appId, 'public', 'data', 'rooms', state.mpRoomCode), {
+                    hostId: mpUser.uid, started: false, door: 1, createdAt: Date.now()
+                });
+                syncRoomSubscription(state.mpRoomCode);
+            }
+        });
+        $('btn-join-room').addEventListener('click', async () => {
+            const code = $('mp-join-input').value.trim().toUpperCase().replace(/^\//, '');
+            if (code.length < 4) return showToast('Enter a valid room code!');
+            state.mpRoomCode = code;
+            state.isHost = false;
+            $('mp-room-code').textContent = `/${code}`;
+            $('mp-setup').classList.add('hidden'); $('mp-lobby').classList.remove('hidden');
+            $('mp-player-list').innerHTML = `<div class="px-3 py-2 rounded-xl bg-stone-900 text-amber-200 font-bold">You joined /${code}</div>`;
+            syncRoomSubscription(code);
+        });
+        $('btn-mp-start').addEventListener('click', async () => {
+            if (state.mpRoomCode && mpDb && mpUser) {
+                const { doc, setDoc } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+                await setDoc(doc(mpDb, 'artifacts', appId, 'public', 'data', 'rooms', state.mpRoomCode), { started: true, door: 1 }, { merge: true });
+            }
+            $('mp-modal').classList.add('hidden');
+            startGame();
+        });
+
+        // Keyboard & Pointer Lock
+        window.addEventListener('keydown', e => {
+            state.keys[e.code] = true;
+            if (e.code === 'KeyE') handleInteract();
+            if (e.code === 'KeyC') state.isCrouched = !state.isCrouched;
+            if (e.code === 'KeyF' && state.hasFlashlight) { state.flashlightOn = !state.flashlightOn; sfx.door(); }
+            if (e.code === 'KeyM') $('guide-modal').classList.toggle('hidden');
+        });
+        window.addEventListener('keyup', e => state.keys[e.code] = false);
+        canvas.addEventListener('click', () => { if (state.mode === 'playing' && !state.mobileMode) canvas.requestPointerLock?.(); });
+        window.addEventListener('mousemove', e => {
+            if (state.mode !== 'playing') return;
+            if (document.pointerLockElement === canvas) {
+                state.yaw -= e.movementX * 0.0022;
+                state.pitch = Math.max(-1.0, Math.min(1.0, state.pitch - e.movementY * 0.0022));
+                if (state.inCloset) {
+                    const diff = Math.max(-0.2, Math.min(0.2, state.yaw - state.closetBaseYaw));
+                    state.yaw = state.closetBaseYaw + diff;
+                    state.pitch = Math.max(-0.2, Math.min(0.2, state.pitch));
+                }
+            }
+        });
+
+        // Mobile Virtual Joystick (拉桿)
+        const joyBase = $('joy-base'), joyStick = $('joy-stick');
+        let joyTouchId = null;
+        function updateJoystick(clientX, clientY) {
+            const rect = joyBase.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            const maxR = rect.width * 0.36;
+            let dx = clientX - cx, dy = clientY - cy;
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+            joyStick.style.transform = `translate(${dx}px, ${dy}px)`;
+            state.joyX = dx / maxR;
+            state.joyY = dy / maxR;
+        }
+        joyBase.addEventListener('touchstart', e => {
+            e.preventDefault();
+            const t = e.changedTouches[0];
+            joyTouchId = t.identifier;
+            updateJoystick(t.clientX, t.clientY);
+        }, { passive: false });
+        joyBase.addEventListener('touchmove', e => {
+            e.preventDefault();
+            for (const t of e.changedTouches) {
+                if (t.identifier === joyTouchId) updateJoystick(t.clientX, t.clientY);
+            }
+        }, { passive: false });
+        function resetJoystick(e) {
+            for (const t of e.changedTouches) {
+                if (t.identifier === joyTouchId) {
+                    joyTouchId = null;
+                    state.joyX = 0; state.joyY = 0;
+                    joyStick.style.transform = 'translate(0px, 0px)';
+                }
+            }
+        }
+        joyBase.addEventListener('touchend', resetJoystick);
+        joyBase.addEventListener('touchcancel', resetJoystick);
+
+        // Mobile Swipe-to-Look Camera Rotation
+        let lookTouchId = null, lastLookX = 0, lastLookY = 0;
+        canvas.addEventListener('touchstart', e => {
+            if (state.mode !== 'playing') return;
+            const t = e.changedTouches[0];
+            lookTouchId = t.identifier;
+            lastLookX = t.clientX;
+            lastLookY = t.clientY;
+        }, { passive: true });
+        canvas.addEventListener('touchmove', e => {
+            if (state.mode !== 'playing') return;
+            for (const t of e.changedTouches) {
+                if (t.identifier === lookTouchId) {
+                    const dx = t.clientX - lastLookX;
+                    const dy = t.clientY - lastLookY;
+                    lastLookX = t.clientX;
+                    lastLookY = t.clientY;
+                    state.yaw -= dx * 0.0055;
+                    state.pitch = Math.max(-1.0, Math.min(1.0, state.pitch - dy * 0.0055));
+                    if (state.inCloset) {
+                        const diff = Math.max(-0.2, Math.min(0.2, state.yaw - state.closetBaseYaw));
+                        state.yaw = state.closetBaseYaw + diff;
+                        state.pitch = Math.max(-0.2, Math.min(0.2, state.pitch));
+                    }
+                }
+            }
+        }, { passive: true });
+        function endLookTouch(e) {
+            for (const t of e.changedTouches) {
+                if (t.identifier === lookTouchId) lookTouchId = null;
+            }
+        }
+        canvas.addEventListener('touchend', endLookTouch);
+        canvas.addEventListener('touchcancel', endLookTouch);
+        $('mob-interact').addEventListener('click', handleInteract);
+        $('mob-crouch').addEventListener('click', () => state.isCrouched = !state.isCrouched);
+        $('mob-flash').addEventListener('click', () => { if (state.hasFlashlight) state.flashlightOn = !state.flashlightOn; });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Main Animation Loop
+        let lastTime = performance.now();
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now;
+
+            if (state.mode === 'menu') {
+                const t = now * 0.00035;
+                camera.position.set(Math.sin(t) * 2.2, 1.85, Math.cos(t) * 1.4 + 3.2);
+                camera.lookAt(0, 1.6, -6);
+                mainLight.intensity = 1.2 + Math.sin(now * 0.006) * 0.15;
+            } else if (state.mode === 'playing') {
+                // Player Movement with solid wall/closet bounds
+                if (!state.inCloset) {
+                    const spd = (state.keys['ShiftLeft'] ? 6.4 : state.isCrouched ? 2.4 : 4.2) * dt;
+                    const fwd = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+                    const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
+                    let nx = camera.position.x, nz = camera.position.z;
+                    if (state.keys['KeyW']) { nx += fwd.x * spd; nz += fwd.z * spd; }
+                    if (state.keys['KeyS']) { nx -= fwd.x * spd; nz -= fwd.z * spd; }
+                    if (state.keys['KeyA']) { nx -= right.x * spd; nz -= right.z * spd; }
+                    if (state.keys['KeyD']) { nx += right.x * spd; nz += right.z * spd; }
+                    // Virtual Joystick (拉桿) movement
+                    if (Math.abs(state.joyY) > 0.08) { nx += fwd.x * (-state.joyY) * spd; nz += fwd.z * (-state.joyY) * spd; }
+                    if (Math.abs(state.joyX) > 0.08) { nx += right.x * state.joyX * spd; nz += right.z * state.joyX * spd; }
+                    const maxW = (state.roomW / 2) - 0.6;
+                    const maxL = (state.roomLen / 2) - 0.6;
+                    nx = Math.max(-maxW, Math.min(maxW, nx));
+                    nz = Math.max(-maxL, Math.min(maxL, nz));
+                    // Solid closet collision
+                    let blocked = false;
+                    for (const c of state.closets) {
+                        if (Math.abs(nx - c.position.x) < 1.0 && Math.abs(nz - c.position.z) < 0.9) { blocked = true; break; }
+                    }
+                    if (!blocked) { camera.position.x = nx; camera.position.z = nz; }
+                    camera.position.y += ((state.isCrouched ? 1.05 : 1.65) - camera.position.y) * Math.min(1, dt * 10);
+                }
+
+                camera.rotation.order = 'YXZ';
+                camera.rotation.y = state.yaw;
+                camera.rotation.x = state.pitch;
+
+                // Flashlight
+                flashlight.intensity = state.hasFlashlight && state.flashlightOn ? 3.2 : 0;
+                flashlight.position.copy(camera.position);
+                const fDir = new THREE.Vector3(); camera.getWorldDirection(fDir);
+                flashlight.target.position.copy(camera.position).add(fDir.multiplyScalar(6));
+
+                // Animate lights flickering before Rush/Ambush
+                if (state.flickerTimer > 0) {
+                    state.flickerTimer -= dt;
+                    mainLight.intensity = Math.random() < 0.5 ? 0.08 : 1.6;
+                } else if (!state.isDarkRoom) {
+                    mainLight.intensity = 1.4;
+                }
+
+                // Animate door opening & walk-in transition
+                if (state.doorOpening && state.doorPivot) {
+                    state.doorPivot.rotation.y += (-1.65 - state.doorPivot.rotation.y) * Math.min(1, dt * 6);
+                    if (camera.position.z < -state.roomLen / 2 + 1.0 && Math.abs(camera.position.x - state.realDoorX) < 1.3) {
+                        state.door++; camera.position.set(0, 1.65, 5.5); generateRoom(state.door);
+                        if (state.mpRoomCode && mpDb && mpUser) {
+                            import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js').then(({ doc, setDoc }) => {
+                                setDoc(doc(mpDb, 'artifacts', appId, 'public', 'data', 'rooms', state.mpRoomCode), { door: state.door }, { merge: true });
+                            });
+                        }
+                    }
+                }
+                // Sync player position in multiplayer room
+                if (state.mpRoomCode && mpDb && mpUser) {
+                    mpSyncTimer -= dt;
+                    if (mpSyncTimer <= 0) {
+                        mpSyncTimer = 0.25;
+                        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js').then(({ doc, setDoc }) => {
+                            setDoc(doc(mpDb, 'artifacts', appId, 'public', 'data', `room_${state.mpRoomCode}_players`, mpUser.uid), {
+                                name: state.isHost ? 'Host' : 'Player',
+                                x: camera.position.x, y: camera.position.y, z: camera.position.z,
+                                door: state.door, updatedAt: Date.now()
+                            }, { merge: true });
+                        });
+                    }
+                }
+
+                // Animate solved fireplace sinking down into the floor
+                if (state.fireplacePuzzle && state.fireplacePuzzle.solved && state.fireplacePuzzle.sinkProgress < 1) {
+                    state.fireplacePuzzle.sinkProgress = Math.min(1, state.fireplacePuzzle.sinkProgress + dt * 0.55);
+                    state.fireplacePuzzle.fireplace.position.y = -state.fireplacePuzzle.sinkProgress * 3.4;
+                }
+
+                // Animate closets & drawers
+                state.closets.forEach(c => {
+                    const t = c.userData.openTarget || 0;
+                    c.userData.dLPivot.rotation.y += (-t - c.userData.dLPivot.rotation.y) * Math.min(1, dt * 8);
+                    c.userData.dRPivot.rotation.y += (t - c.userData.dRPivot.rotation.y) * Math.min(1, dt * 8);
+                });
+                state.drawers.forEach(d => {
+                    const tz = d.userData.open ? 0.42 : 0.02;
+                    d.userData.tray.position.z += (tz - d.userData.tray.position.z) * Math.min(1, dt * 9);
+                });
+
+                // Dynamic Entity Spawner (ALL entities can spawn!)
+                state.entityCooldown -= dt;
+                if (state.entityCooldown <= 0 && state.door > 1) {
+                    state.entityCooldown = 11 + Math.random() * 7;
+                    const r = Math.random();
+                    if (r < 0.16) spawnRush(false);
+                    else if (r < 0.28) spawnRush(true);
+                    else if (r < 0.40) spawnEyes();
+                    else if (r < 0.52) spawnScreech();
+                    else if (r < 0.64) spawnGiggle();
+                    else if (r < 0.76) spawnHalt();
+                    else if (r < 0.86) spawnA90();
+                    else if (r < 0.94) spawnFigure();
+                    else spawnSeek();
+                }
+
+                // Hide (kicks you out if you stay in a closet too long!)
+                if (state.inCloset) {
+                    state.hideTimer += dt;
+                    if (state.hideTimer > 6.0) {
+                        state.hideTimer = 0;
+                        handleInteract();
+                        takeDamage(35, 'Hide');
+                        playKillCam('Hide', false, null, 1300);
+                        showToast('HIDE kicked you out of the closet!', 1800);
+                    }
+                } else {
+                    state.hideTimer = 0;
+                }
+
+                // Active Rush/Ambush
+                if (state.activeRush) {
+                    const r = state.activeRush;
+                    r.mesh.position.z -= dt * (r.isAmbush ? 18 : 13);
+                    if (r.face) r.face.lookAt(camera.position);
+                    if (!r.killed && !state.inCloset && Math.abs(r.mesh.position.z - camera.position.z) < 2.2) {
+                        r.killed = true;
+                        takeDamage(100, r.isAmbush ? 'Ambush' : 'Rush');
+                    }
+                    if (r.mesh.position.z < -state.roomLen / 2 - 4) {
+                        scene.remove(r.mesh);
+                        state.activeRush = null;
+                    }
+                }
+                // Active Eyes (hurts you if you look directly at it)
+                if (state.activeEyes) {
+                    const ey = state.activeEyes;
+                    ey.timer -= dt;
+                    ey.mesh.lookAt(camera.position);
+                    if (!state.inCloset) {
+                        const toEyes = new THREE.Vector3().subVectors(ey.mesh.position, camera.position).normalize();
+                        const lookDir = new THREE.Vector3();
+                        camera.getWorldDirection(lookDir);
+                        if (lookDir.dot(toEyes) > 0.75) {
+                            takeDamage(28 * dt, 'Eyes');
+                        }
+                    }
+                    if (ey.timer <= 0) {
+                        scene.remove(ey.mesh);
+                        state.activeEyes = null;
+                    }
+                }
+                // Active Snare floor spikes
+                for (const sn of state.snares) {
+                    sn.cd = Math.max(0, sn.cd - dt);
+                    if (!state.inCloset && sn.cd <= 0 && Math.hypot(camera.position.x - sn.mesh.position.x, camera.position.z - sn.mesh.position.z) < 0.85) {
+                        sn.cd = 1.6;
+                        takeDamage(15, 'Snare');
+                        showToast('Stepped on Snare spikes! -15 HP', 1200);
+                    }
+                }
+                // Active Halt (actively chases you & forces 180° turn around!)
+                if (state.activeHalt) {
+                    const h = state.activeHalt;
+                    h.timer -= dt; h.flipTimer -= dt; h.hitCd = Math.max(0, h.hitCd - dt);
+                    h.mesh.lookAt(camera.position);
+                    // Move toward the player
+                    const dir = new THREE.Vector3().subVectors(camera.position, h.mesh.position);
+                    dir.y = 0;
+                    const dist = dir.length();
+                    if (dist > 0.2) {
+                        dir.normalize();
+                        h.mesh.position.addScaledVector(dir, dt * 3.1);
+                    }
+                    // Periodically flip behind/in front to force a 180° turn around!
+                    if (h.flipTimer <= 0) {
+                        h.flipTimer = 2.6;
+                        h.behind = !h.behind;
+                        const fwd = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+                        h.mesh.position.copy(camera.position).addScaledVector(fwd, h.behind ? -4.5 : 4.5);
+                        h.mesh.position.y = 1.8;
+                        sfx.scare();
+                        showToast('TURN AROUND! (180°)', 1200);
+                    }
+                    if (!state.inCloset && dist < 1.35 && h.hitCd <= 0) {
+                        h.hitCd = 1.4;
+                        takeDamage(30, 'Halt');
+                        playKillCam('Halt', false, null, 1100);
+                    }
+                    if (h.timer <= 0) { scene.remove(h.mesh); state.activeHalt = null; }
+                }
+                // Active Screech (look around quickly to scare it away!)
+                if (state.activeScreech) {
+                    const sc = state.activeScreech;
+                    sc.timer -= dt;
+                    if (Math.abs(state.yaw - sc.startYaw) > 0.9) {
+                        showToast('You spotted Screech! It fled.', 1200);
+                        state.activeScreech = null;
+                    } else if (sc.timer <= 0) {
+                        takeDamage(20, 'Screech');
+                        playKillCam('Screech', false, null, 1200);
+                        state.activeScreech = null;
+                    }
+                }
+                // Active Figure (patrols & chases if you aren't crouched!)
+                if (state.activeFigure) {
+                    const fig = state.activeFigure;
+                    fig.timer -= dt; fig.hitCd = Math.max(0, fig.hitCd - dt);
+                    fig.mesh.lookAt(camera.position);
+                    const dist = Math.hypot(camera.position.x - fig.mesh.position.x, camera.position.z - fig.mesh.position.z);
+                    if (!state.inCloset && !state.isCrouched && dist < 5.5) {
+                        // Heard your footsteps! Chase player
+                        const dx = (camera.position.x - fig.mesh.position.x) / Math.max(0.1, dist);
+                        const dz = (camera.position.z - fig.mesh.position.z) / Math.max(0.1, dist);
+                        fig.mesh.position.x += dx * dt * 2.8;
+                        fig.mesh.position.z += dz * dt * 2.8;
+                    } else {
+                        // Slow blind patrol
+                        fig.mesh.position.x += fig.dir * dt * 1.6;
+                        if (Math.abs(fig.mesh.position.x) > 3.2) fig.dir *= -1;
+                    }
+                    if (!state.inCloset && dist < 1.35 && fig.hitCd <= 0) {
+                        fig.hitCd = 1.8;
+                        takeDamage(45, 'Figure');
+                        playKillCam('Figure', false, null, 1400);
+                    }
+                    if (fig.timer <= 0) { scene.remove(fig.mesh); state.activeFigure = null; }
+                }
+                // Active Giggle
+                if (state.activeGiggle) {
+                    const gg = state.activeGiggle; gg.timer -= dt; gg.mesh.lookAt(camera.position);
+                    if (!state.inCloset && Math.hypot(camera.position.x - gg.mesh.position.x, camera.position.z - gg.mesh.position.z) < 1.35) {
+                        gg.mesh.position.y = Math.max(1.8, gg.mesh.position.y - dt * 8);
+                        if (gg.mesh.position.y <= 2.0) {
+                            takeDamage(25, 'Giggle'); playKillCam('Giggle', false, null, 1400);
+                            scene.remove(gg.mesh); state.activeGiggle = null;
+                        }
+                    } else if (gg.timer <= 0) { scene.remove(gg.mesh); state.activeGiggle = null; }
+                }
+                // Active Seek (ink pool emergence)
+                if (state.activeSeek) {
+                    const s = state.activeSeek; s.timer -= dt;
+                    if (s.riseProgress < 1) {
+                        s.riseProgress = Math.min(1, s.riseProgress + dt * 0.75);
+                        s.figure.position.y = -1.6 + s.riseProgress * 3.25;
+                    } else { s.mesh.position.z -= dt * 4.5; }
+                    s.figure.lookAt(camera.position);
+                    if (!state.inCloset && s.riseProgress >= 1 && Math.hypot(camera.position.x - s.mesh.position.x, camera.position.z - s.mesh.position.z) < 1.5) {
+                        takeDamage(100, 'Seek');
+                    }
+                    if (s.timer <= 0 || s.mesh.position.z < -9) { scene.remove(s.mesh); state.activeSeek = null; }
+                }
+            }
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            generateRoom(1);
+            animate(performance.now());
+        };
+    </script>
+</body>
+</html>
